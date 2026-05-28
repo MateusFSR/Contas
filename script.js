@@ -51,32 +51,34 @@ const DEFAULT_MODELOS_FIXOS = [
 function normalizarModelosFixos(arr) {
     if (!Array.isArray(arr)) return [];
     return arr
-        .map((m) => ({
-            desc: m && m.desc != null ? String(m.desc).trim() : "",
-            valor: m ? parseFloat(m.valor) : 0,
-            cat: (m && m.cat) || "Necessidades",
-            origem: (m && m.origem) || "Pagamento",
-        }))
+        .map((m) => {
+            const valor = m ? parseFloat(m.valor) : 0;
+            const diaVencimento = m && m.diaVencimento != null ? Number(m.diaVencimento) : null;
+            const observacao = typeof m?.observacao === "string" ? m.observacao.trim() : "";
+            const ativo = typeof m?.ativo === "boolean" ? m.ativo : true;
+            return {
+                desc: m && m.desc != null ? String(m.desc).trim() : "",
+                valor: Number.isNaN(valor) ? 0 : valor,
+                cat: (m && m.cat) || "Necessidades",
+                origem: (m && m.origem) || "Pagamento",
+                diaVencimento: Number.isFinite(diaVencimento) ? diaVencimento : null,
+                observacao,
+                ativo,
+                dataCriacao: typeof m?.dataCriacao === "string" ? m.dataCriacao : undefined,
+            };
+        })
         .filter((m) => m.desc.length > 0 && !Number.isNaN(m.valor));
 }
 
 function limparPersistenciaLocalDados() {
-    // "Dados" do usuário não devem competir com a nuvem.
-    try {
-        localStorage.removeItem("dados");
-        localStorage.removeItem("dadosUpdatedAt");
-    } catch {
-        // Ignora: alguns navegadores podem bloquear storage.
-    }
+    // Não usa armazenamento local. A fonte de verdade continua sendo o Supabase.
 }
 
 function persistDadosLocal() {
-    // Nao persiste dados no navegador; a fonte de verdade e a nuvem.
+    // Não persiste dados no navegador.
 }
 
 function loadDadosInicialLocal() {
-    limparPersistenciaLocalDados();
-    // Inicia vazio; o carregamento real vem do Supabase.
     return migrarEstruturaLegada(null);
 }
 
@@ -251,6 +253,21 @@ function formatarDataExtrato(iso) {
     return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 }
 
+function normalizarLancamentosMes(lista) {
+    if (!Array.isArray(lista)) return [];
+    const vistos = new Set();
+    const deduplicado = [];
+
+    lista.forEach((item) => {
+        const chave = `${String(item.desc || "").trim().toLowerCase()}|${Number(item.valor) || 0}|${String(item.cat || "Necessidades").trim().toLowerCase()}|${String(item.origem || "Pagamento").trim().toLowerCase()}`;
+        if (vistos.has(chave)) return;
+        vistos.add(chave);
+        deduplicado.push(item);
+    });
+
+    return deduplicado;
+}
+
 // ==========================================================================
 // COMUNICAÇÃO COM SUPABASE (PERSISTÊNCIA REMOTA)
 // ==========================================================================
@@ -275,12 +292,10 @@ async function carregarDadosDoBanco() {
             const remoteData = migrarEstruturaLegada(rawData);
             dados = remoteData;
             if (Array.isArray(modelosNuvem)) {
-                modelosFixos = normalizarModelosFixos(modelosNuvem);
-                try {
-                    localStorage.setItem("tws_modelos_fixos", JSON.stringify(modelosFixos));
-                } catch {
-                    // ignora
-                }
+                const backupModelos = carregarBackupModelosFixos();
+                const localBase = backupModelos.length > 0 ? backupModelos : modelosFixos;
+                modelosFixos = mesclarModelosFixos(modelosNuvem, localBase);
+                salvarBackupModelosFixos();
                 if (document.getElementById("listaModelosFixos")) {
                     renderizarListaModelos();
                 }
@@ -291,6 +306,14 @@ async function carregarDadosDoBanco() {
         setSyncStatus("saved");
         return true;
     } catch (error) {
+        const backupModelos = carregarBackupModelosFixos();
+        if (backupModelos.length > 0) {
+            modelosFixos = mesclarModelosFixos(backupModelos, modelosFixos);
+            if (document.getElementById("listaModelosFixos")) {
+                renderizarListaModelos();
+            }
+        }
+
         console.error("❌ Falha ao carregar dados:", error);
         setSyncStatus("error");
         mostrarToastErro("Não foi possível atualizar da nuvem. Mostrando dados em memória.");
@@ -365,17 +388,8 @@ async function salvarNoBanco() {
     }
 }
 
-// Modelos de fixos: espelho local + fonte na nuvem (dados_json.modelosFixos)
-let modelosFixos;
-try {
-    const rawM = localStorage.getItem("tws_modelos_fixos");
-    modelosFixos = rawM ? JSON.parse(rawM) : null;
-} catch {
-    modelosFixos = null;
-}
-if (!Array.isArray(modelosFixos)) {
-    modelosFixos = DEFAULT_MODELOS_FIXOS.map((m) => ({ ...m }));
-}
+// Modelos de fixos: fonte na nuvem (dados_json.modelosFixos)
+let modelosFixos = DEFAULT_MODELOS_FIXOS.map((m) => ({ ...m }));
 modelosFixos = normalizarModelosFixos(modelosFixos);
 
 // Abre o gerenciador
@@ -392,6 +406,64 @@ function fecharModalFixos() {
     modalShow("modalConfigFixos", false);
 }
 
+const CHAVE_MODELO_FIXO_STORAGE = "modelosFixosBackup";
+
+function chaveModeloFixo(modelo) {
+    const desc = String(modelo?.desc || "").trim().toLowerCase();
+    const valor = Number(modelo?.valor) || 0;
+    const cat = String(modelo?.cat || "Necessidades").trim().toLowerCase();
+    const origem = String(modelo?.origem || "Pagamento").trim().toLowerCase();
+    const dia = modelo?.diaVencimento == null ? "" : String(modelo.diaVencimento);
+    const observacao = String(modelo?.observacao || "").trim().toLowerCase();
+    return `${desc}|${valor}|${cat}|${origem}|${dia}|${observacao}`;
+}
+
+function salvarBackupModelosFixos() {
+    try {
+        const backup = normalizarModelosFixos(modelosFixos);
+        localStorage.setItem(CHAVE_MODELO_FIXO_STORAGE, JSON.stringify(backup));
+    } catch (error) {
+        console.error("Falha ao salvar backup local dos modelos:", error);
+    }
+}
+
+function carregarBackupModelosFixos() {
+    try {
+        const raw = localStorage.getItem(CHAVE_MODELO_FIXO_STORAGE);
+        if (!raw) return [];
+
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? normalizarModelosFixos(parsed) : [];
+    } catch (error) {
+        console.error("Falha ao carregar backup local dos modelos:", error);
+        return [];
+    }
+}
+
+function mesclarModelosFixos(remoteList, baseList) {
+    const base = Array.isArray(baseList) ? normalizarModelosFixos(baseList) : [];
+    const remoto = Array.isArray(remoteList) ? normalizarModelosFixos(remoteList) : [];
+    const merged = [];
+    const vistos = new Set();
+
+    base.forEach((modelo) => {
+        const chave = chaveModeloFixo(modelo);
+        if (!chave) return;
+        if (vistos.has(chave)) return;
+        vistos.add(chave);
+        merged.push(modelo);
+    });
+
+    remoto.forEach((modelo) => {
+        const chave = chaveModeloFixo(modelo);
+        if (!chave || vistos.has(chave)) return;
+        vistos.add(chave);
+        merged.push(modelo);
+    });
+
+    return normalizarModelosFixos(merged);
+}
+
 function escapeHtmlModelo(str) {
     if (str == null) return "";
     return String(str)
@@ -401,14 +473,68 @@ function escapeHtmlModelo(str) {
         .replace(/"/g, "&quot;");
 }
 
-function persistModelosFixosOrdem() {
+async function salvarModelosFixosNoBanco() {
     try {
-        localStorage.setItem("tws_modelos_fixos", JSON.stringify(modelosFixos));
-    } catch {
-        // ignora
+        const checkRes = await fetch(`${SUPABASE_URL}/rest/v1/financas?usuario=eq.${NOME_USUARIO}&select=*`, {
+            headers: {
+                "apikey": SUPABASE_KEY,
+                "Authorization": `Bearer ${SUPABASE_KEY}`,
+                "Content-Type": "application/json"
+            }
+        });
+
+        if (!checkRes.ok) throw new Error("Erro na requisição");
+
+        const rows = await checkRes.json();
+        const row = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+        const normalized = normalizarModelosFixos(modelosFixos);
+
+        const envelope = row
+            ? (() => {
+                const parsed = parsePayloadNuvem(row.dados_json);
+                return {
+                    data: parsed.data ?? {},
+                    updatedAt: Date.now(),
+                    modelosFixos: normalized
+                };
+            })()
+            : {
+                data: {},
+                updatedAt: Date.now(),
+                modelosFixos: normalized
+            };
+
+        const endpoint = row
+            ? `${SUPABASE_URL}/rest/v1/financas?usuario=eq.${NOME_USUARIO}`
+            : `${SUPABASE_URL}/rest/v1/financas`;
+
+        const method = row ? "PATCH" : "POST";
+        const body = row ? { dados_json: envelope } : { usuario: NOME_USUARIO, dados_json: envelope };
+
+        const finalRes = await fetch(endpoint, {
+            method,
+            headers: {
+                "apikey": SUPABASE_KEY,
+                "Authorization": `Bearer ${SUPABASE_KEY}`,
+                "Content-Type": "application/json",
+                ...(row ? { "Prefer": "return=minimal" } : {})
+            },
+            body: JSON.stringify(body)
+        });
+
+        if (!finalRes.ok) throw new Error("Erro ao salvar modelos no servidor");
+        setSyncStatus("saved");
+    } catch (error) {
+        console.error(error);
+        setSyncStatus("error");
+        mostrarToastErro("Erro ao salvar modelos. Verifique sua conexão.");
     }
-    if (typeof salvarNoBanco === "function") {
-        salvarNoBanco();
+}
+
+function persistModelosFixosOrdem() {
+    salvarBackupModelosFixos();
+    if (typeof salvarModelosFixosNoBanco === "function") {
+        void salvarModelosFixosNoBanco();
     }
 }
 
@@ -454,44 +580,114 @@ function renderizarListaModelos() {
         sortableModelosFixos = null;
     }
 
+    const contador = document.getElementById("resumoModelosContador");
+    if (contador) {
+        contador.textContent = String(modelosFixos.length);
+    }
+
     if (modelosFixos.length === 0) {
         container.innerHTML =
-            '<p class="lista-modelos-fixos__empty" role="status">Nenhum modelo cadastrado. Adicione abaixo.</p>';
+            '<p class="lista-modelos-fixos__empty" role="status">Nenhum modelo cadastrado. Preencha o formulário acima para começar.</p>';
         return;
     }
 
     container.innerHTML = modelosFixos
         .map(
-            (m, index) => `
+            (m, index) => {
+                const detalhes = [];
+                detalhes.push(`${escapeHtmlModelo(m.cat || "Necessidades")} · ${escapeHtmlModelo(m.origem || "Pagamento")}`);
+                if (m.diaVencimento != null && Number.isFinite(Number(m.diaVencimento))) {
+                    detalhes.push(`Vencimento dia ${Number(m.diaVencimento)}`);
+                }
+                if (m.observacao) {
+                    detalhes.push(escapeHtmlModelo(m.observacao));
+                }
+
+                return `
         <div class="modelo-fixo-item" data-index="${index}">
             <div class="modelo-fixo-handle" aria-label="Arrastar para reordenar" title="Arrastar">⋮⋮</div>
             <div class="modelo-fixo-body">
                 <span class="modelo-fixo-desc">${escapeHtmlModelo(m.desc)}</span>
                 <span class="modelo-fixo-valor">R$ ${Number(m.valor).toFixed(2)}</span>
-                <span class="modelo-fixo-meta">${escapeHtmlModelo(m.cat || "Necessidades")} · ${escapeHtmlModelo(m.origem || "Pagamento")}</span>
+                <span class="modelo-fixo-meta">${detalhes.join(" · ")}</span>
             </div>
             <button type="button" onclick="removerModeloFixo(${index})" class="modelo-fixo-remove btn-clear" aria-label="Remover modelo">✕</button>
         </div>
-    `
+    `;
+            }
         )
         .join("");
 
     queueMicrotask(() => initSortableModelosFixos());
 }
 
-function adicionarNovoModeloFixo() {
-    const desc = document.getElementById("fixoDesc").value;
-    const valor = parseFloat(document.getElementById("fixoValor").value);
-    const cat = document.getElementById("fixoCat")?.value || "Necessidades";
-    const origem = document.getElementById("fixoOrigem")?.value || "Pagamento";
+function limparFormularioModeloFixo() {
+    const desc = document.getElementById("fixoDesc");
+    const valor = document.getElementById("fixoValor");
+    const cat = document.getElementById("fixoCat");
+    const origem = document.getElementById("fixoOrigem");
+    const dia = document.getElementById("fixoDiaVencimento");
+    const observacao = document.getElementById("fixoObservacao");
+    const ativo = document.getElementById("fixoAtivo");
 
-    if (desc && valor) {
-        modelosFixos.push({ desc, valor, cat, origem });
-        persistModelosFixosOrdem();
-        document.getElementById("fixoDesc").value = "";
-        document.getElementById("fixoValor").value = "";
-        renderizarListaModelos();
+    if (desc) desc.value = "";
+    if (valor) valor.value = "";
+    if (cat) cat.value = "Necessidades";
+    if (origem) origem.value = "Pagamento";
+    if (dia) dia.value = "";
+    if (observacao) observacao.value = "";
+    if (ativo) ativo.checked = true;
+}
+
+function adicionarNovoModeloFixo() {
+    const descInput = document.getElementById("fixoDesc");
+    const valorInput = document.getElementById("fixoValor");
+    const catInput = document.getElementById("fixoCat");
+    const origemInput = document.getElementById("fixoOrigem");
+    const diaInput = document.getElementById("fixoDiaVencimento");
+    const observacaoInput = document.getElementById("fixoObservacao");
+    const ativoInput = document.getElementById("fixoAtivo");
+
+    const desc = descInput ? descInput.value.trim() : "";
+    const valor = valorInput ? parseFloat(valorInput.value) : NaN;
+    const cat = catInput?.value || "Necessidades";
+    const origem = origemInput?.value || "Pagamento";
+    const diaValue = diaInput ? Number.parseInt(diaInput.value, 10) : NaN;
+    const observacao = observacaoInput ? observacaoInput.value.trim() : "";
+    const ativo = ativoInput ? ativoInput.checked : true;
+
+    if (!desc) {
+        mostrarToastErro("Informe a descrição do gasto fixo.");
+        return;
     }
+
+    if (Number.isNaN(valor) || valor <= 0) {
+        mostrarToastErro("Informe um valor válido maior que zero.");
+        return;
+    }
+
+    if (diaInput && diaInput.value !== "" && (Number.isNaN(diaValue) || diaValue < 1 || diaValue > 31)) {
+        mostrarToastErro("O dia de vencimento deve estar entre 1 e 31.");
+        return;
+    }
+
+    const novoModelo = {
+        desc,
+        valor,
+        cat,
+        origem,
+        diaVencimento: Number.isNaN(diaValue) ? null : diaValue,
+        observacao,
+        ativo,
+        dataCriacao: new Date().toISOString(),
+    };
+
+    modelosFixos.push(novoModelo);
+    persistModelosFixosOrdem();
+
+    limparFormularioModeloFixo();
+    renderizarListaModelos();
+    mostrarToastSucesso(`Modelo de ${desc} salvo com sucesso.`);
 }
 
 function removerModeloFixo(index) {
@@ -518,16 +714,23 @@ async function lancarContasFixas() {
 
     fecharModalConfirmarFixos();
 
-    // REMOVIDO: if (confirm(...))
-    // NOVA LÓGICA: Executa direto ou você pode abrir um modal de "Processando"
-    
     const ano = getAnoSelecionado();
     const listaMes = ensureAnoMes(ano, mes);
+    const novosLancamentos = [];
+
     modelosFixos
         .slice()
         .reverse()
         .forEach((c) => {
-            listaMes.unshift({
+            const chave = `${String(c.desc).trim().toLowerCase()}|${Number(c.valor)}|${String(c.cat || "Necessidades").trim().toLowerCase()}|${String(c.origem || "Pagamento").trim().toLowerCase()}`;
+            const jaExiste = listaMes.some((item) => {
+                const chaveExistente = `${String(item.desc).trim().toLowerCase()}|${Number(item.valor)}|${String(item.cat || "Necessidades").trim().toLowerCase()}|${String(item.origem || "Pagamento").trim().toLowerCase()}`;
+                return chaveExistente === chave;
+            });
+
+            if (jaExiste) return;
+
+            const lancamento = {
                 id: Date.now() + Math.random(),
                 desc: c.desc,
                 valor: c.valor,
@@ -535,16 +738,22 @@ async function lancarContasFixas() {
                 origem: c.origem || "Pagamento",
                 pago: false,
                 dataCriacao: new Date().toISOString(),
-            });
+            };
+
+            novosLancamentos.push(lancamento);
+            listaMes.unshift(lancamento);
         });
+
+    if (novosLancamentos.length === 0) {
+        mostrarToastErro("Todos os gastos fixos já foram lançados neste mês.");
+        return;
+    }
 
     render();
     await salvarDados();
     
-    // Feedback visual que substitui a necessidade do popup
-    mostrarToastSucesso(`${modelosFixos.length} gastos fixos lançados!`);
+    mostrarToastSucesso(`${novosLancamentos.length} gastos fixos novos lançados!`);
     
-    // Se o menu de opções estiver aberto, fecha ele
     const menu = document.getElementById("menuFixosOpcoes");
     const btnGear = document.getElementById("btnMasterFixos");
     if (menu) {
@@ -671,7 +880,8 @@ function render() {
     const ano = getAnoSelecionado();
 
     ensureAnoMes(ano, mesAtualNome);
-    const listaMesAtual = dados[ano][mesAtualNome];
+    const listaMesAtual = normalizarLancamentosMes(dados[ano][mesAtualNome]);
+    dados[ano][mesAtualNome] = listaMesAtual;
 
     // Ajuste de layout para o header fixo
     const header = document.querySelector(".bank-header-main");
@@ -732,20 +942,6 @@ function render() {
             ? Math.min((limiteUsadoAteMes / limiteTotalCredito) * 100, 100)
             : 0;
     const pctDisponivelCredito = limiteTotalCredito > 0 ? Math.max(0, 100 - pctUsadoCredito) : 0;
-
-    const refAnt = mesAnteriorRef(ano, mesAtualNome);
-    const resumoAtual = calcularResumoMes(ano, mesAtualNome);
-    const resumoAnt = calcularResumoMes(refAnt.ano, refAnt.mes);
-    const deltaLiquido = resumoAtual.liquido - resumoAnt.liquido;
-    const baseAnt = Math.abs(resumoAnt.liquido);
-    const pctVsAnt = baseAnt >= 0.01 ? (deltaLiquido / baseAnt) * 100 : null;
-    let deltaClass = "resumo-comparacao__delta--flat";
-    if (deltaLiquido > 0.005) deltaClass = "resumo-comparacao__delta--up";
-    else if (deltaLiquido < -0.005) deltaClass = "resumo-comparacao__delta--down";
-    
-    // CORES CORRIGIDAS: Usando variáveis do CSS sem fixar #fff
-    const corDinamica = "var(--inter-text)"; 
-    const corSuave = "var(--inter-gray)";
 
     // 2. RENDERIZAÇÃO DO RESUMO
     resumo.innerHTML = `
@@ -814,28 +1010,6 @@ function render() {
                 <strong id="vAdi" class="tabular-nums">R$ 0,00</strong>
             </div>
 
-        </div>
-
-        <div class="bank-card resumo-comparacao full">
-            <div class="resumo-comparacao__head">
-                <span class="resumo-comparacao__head-title">Comparativo</span>
-                <span class="resumo-comparacao__head-sub">Mês anterior · ${refAnt.mes}</span>
-            </div>
-            <div class="resumo-comparacao__row">
-                <div class="resumo-comparacao__col">
-                    <span class="resumo-comparacao__metric-label">Este mês</span>
-                    <div class="comparacao-valor tabular-nums" style="color: ${corDinamica}">R$ ${resumoAtual.liquido.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div>
-                </div>
-                <div class="resumo-comparacao__divider" aria-hidden="true"></div>
-                <div class="resumo-comparacao__col">
-                    <span class="resumo-comparacao__metric-label">Mês anterior</span>
-                    <div class="comparacao-valor tabular-nums comparacao-valor--muted" style="color: ${corSuave}">R$ ${resumoAnt.liquido.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div>
-                </div>
-            </div>
-            <div class="resumo-comparacao__delta ${deltaClass}">
-                <span class="resumo-comparacao__delta-label">Variação</span>
-                <span class="resumo-comparacao__delta-text tabular-nums">${deltaLiquido >= 0 ? "+" : ""}R$ ${deltaLiquido.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}${pctVsAnt != null ? ` · ${pctVsAnt >= 0 ? "+" : ""}${pctVsAnt.toFixed(1)}%` : ""}</span>
-            </div>
         </div>
 
     </div>
@@ -1638,6 +1812,38 @@ document.addEventListener("keydown", (e) => {
 });
 
 applyStoredTheme();
+
+function initPaginaModelos() {
+    const form = document.getElementById("formModeloFixo");
+    const btnSalvar = document.getElementById("btnAdicionarModelo");
+    const btnLimpar = document.getElementById("btnLimparModelo");
+
+    if (typeof carregarDadosDoBanco === "function") {
+        void carregarDadosDoBanco().finally(() => {
+            renderizarListaModelos();
+        });
+    } else {
+        renderizarListaModelos();
+    }
+
+    if (form) {
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            adicionarNovoModeloFixo();
+        });
+    }
+
+    if (btnLimpar) {
+        btnLimpar.addEventListener("click", limparFormularioModeloFixo);
+    }
+    // Removido o listener duplicado do btnSalvar
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initPaginaModelos);
+} else {
+    initPaginaModelos();
+}
 
 (function syncFurtivoIcon() {
     const btn = document.getElementById("btnFurtivo");

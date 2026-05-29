@@ -103,19 +103,13 @@
                     <option value="Necessidades">🏠 Necessidades</option>
                     <option value="Pessoal">🛒 Pessoal</option>
                     <option value="Guardar">🏦 Guardar (Caixinha)</option>
+                    <option value="Investir">Investir</option>
                 </select>
                 <label class="bank-label" for="origem">Origem / Método</label>
                 <select id="origem">
                     <option value="Pagamento">💳 Pagamento (Saldo)</option>
                     <option value="Adiantamento">💵 Adiantamento (Saldo)</option>
-                    <option value="Crédito-Pag">✨ Crédito (Saldo Pagamento)</option>
-                    <option value="Crédito-Adi">✨ Crédito (Saldo Adiantamento)</option>
                 </select>
-
-                <div class="previsto-check-row">
-                    <input type="checkbox" id="checkPrevisto">
-                    <label for="checkPrevisto">Lançar como Gasto Previsto (Pendente)</label>
-                </div>
 
                 <button type="button" class="btn-primary btn-primary--block" onclick="adicionarComModal()">Confirmar</button>
             </div>
@@ -201,6 +195,7 @@
                     <option value="Necessidades">Necessidades</option>
                     <option value="Pessoal">Pessoal</option>
                     <option value="Guardar">Guardar</option>
+                    <option value="Investir">Investir</option>
                 </select>
             </div>
             <div class="form-edit-group">
@@ -237,18 +232,18 @@
                     <input id="fixoValor" type="number" step="0.01" placeholder="0,00">
                     <label class="bank-label" for="fixoCat">Categoria</label>
                     <select id="fixoCat">
+                        <option value="Entrada">💰 Entrada</option>
                         <option value="Necessidades">🏠 Necessidades</option>
                         <option value="Pessoal">🛒 Pessoal</option>
                         <option value="Guardar">🏦 Guardar</option>
+                        <option value="Investir">Investir</option>
                     </select>
                     <label class="bank-label" for="fixoOrigem">Origem / Método</label>
                     <select id="fixoOrigem">
                         <option value="Pagamento">💳 Pagamento</option>
                         <option value="Adiantamento">💵 Adiantamento</option>
-                        <option value="Crédito-Pag">✨ Crédito (Pagamento)</option>
-                        <option value="Crédito-Adi">✨ Crédito (Adiantamento)</option>
                     </select>
-                    <button type="button" class="btn-primary btn-primary--block" onclick="adicionarNovoModeloFixo()">Adicionar modelo</button>
+                    <button type="button" id="btnSalvarModeloFixoPainel" class="btn-primary btn-primary--block" onclick="adicionarNovoModeloFixo()">Adicionar modelo</button>
                 </div>
             </div>
         </div>

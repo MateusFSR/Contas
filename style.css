@@ -642,7 +642,7 @@ body.dark-mode #toast-sucesso {
         padding: 10px;
     }
 
-    /* O card principal (Saldo/Limite) empilha os itens */
+    /* O card principal empilha os itens */
     .bank-card.full > div {
         flex-direction: column !important;
         gap: 15px !important;
@@ -656,7 +656,7 @@ body.dark-mode #toast-sucesso {
         padding-bottom: 15px !important;
     }
 
-    /* Faz a barra de limite ocupar a largura total no mobile */
+    /* Garante que blocos estreitos ocupem a largura total no mobile */
     div[style*="max-width: 180px"] {
         max-width: 100% !important;
     }
@@ -1088,31 +1088,6 @@ select.input-transparente:focus {
     color: var(--inter-orange);
 }
 
-/* barra limite de crédito: verde = disponível, vermelho = usado */
-.barra-limite {
-    display: flex;
-    width: 100%;
-    height: 6px;
-    margin-top: 10px;
-    border-radius: 3px;
-    overflow: hidden;
-    background: var(--inter-border);
-}
-
-.barra-limite-disponivel {
-    height: 100%;
-    background: var(--green);
-    transition: width 0.5s ease;
-    flex-shrink: 0;
-}
-
-.barra-limite-usado {
-    height: 100%;
-    background: var(--red);
-    transition: width 0.5s ease;
-    flex-shrink: 0;
-}
-
 /* card de baixo */
 .resumo-inferior {
     margin-top: 0px;
@@ -1234,23 +1209,16 @@ select.input-transparente:focus {
     line-height: 1; /* 🔥 remove altura extra */
 }
 
-/* LIMITE DISPONÍVEL (valor menor e branco) */
-.limite-valor {
+/* TOTAL GUARDADO (valor menor e branco) */
+.guardado-valor {
     font-size: 20px; /* menor */
     color: var(--inter-text); /* branco padrão */
     font-weight: 600;
 }
 
 
-.limite-box {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: flex-start; /* 🔥 alinha com o texto de cima */
-}
-
 /* valor */
-.limite-valor {
+.guardado-valor {
     font-size: 20px;
     color: var(--inter-text);
     margin: 4px 0;
@@ -1309,7 +1277,7 @@ select.input-transparente:focus {
     background: var(--inter-border);
 }
 
-/* BLOCO LIMITE (voltar estilo antigo) */
+/* BLOCO TOTAL GUARDADO */
 .resumo-direita {
     flex: 1;
     display: flex;
@@ -1320,27 +1288,22 @@ select.input-transparente:focus {
 }
 
 /* valor menor e branco */
-.limite-valor {
+.guardado-valor {
     font-size: 20px;
     color: var(--inter-text);
     margin: 4px     ;
 }
 
-.resumo-limite-detalhes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 6px;
-    font-size: 11px;
-    line-height: 1.2;
-    color: var(--inter-gray);
+.resumo-patrimonio-item + .resumo-patrimonio-item {
+    margin-top: 12px;
 }
 
-.resumo-limite-sep {
-    opacity: 0.7;
+.investido-valor {
+    font-size: 20px;
+    color: var(--inter-text);
+    font-weight: 600;
+    margin: 4px 0;
 }
-
-/* largura da barra segue a coluna do resumo (.resumo-direita) */
 
 .resumo-item {
     display: flex;
@@ -1485,33 +1448,6 @@ input:checked + .slider:before { transform: translateX(18px); }
     font-style: italic;
 }
 
-/* 3. Estilizando o Checkbox (Imagem 2) */
-input[type="checkbox"]#checkPrevisto {
-    appearance: none;
-    width: 18px;
-    height: 18px;
-    border: 2px solid var(--inter-orange);
-    border-radius: 4px;
-    background: transparent;
-    cursor: pointer;
-    position: relative;
-    margin-right: 10px;
-    vertical-align: middle;
-}
-
-input[type="checkbox"]#checkPrevisto:checked {
-    background: var(--inter-orange);
-}
-
-input[type="checkbox"]#checkPrevisto:checked::after {
-    content: '✔';
-    position: absolute;
-    color: white;
-    font-size: 12px;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-}
 
 /* Texto ao lado do checkbox */
 .form-vertical label {
@@ -2065,21 +2001,6 @@ body.dark-mode #btnTheme .icon-sun {
     cursor: pointer;
     line-height: 1;
     padding: 4px;
-}
-
-.previsto-check-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 10px;
-    cursor: pointer;
-}
-
-.previsto-check-row input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
-    cursor: pointer;
 }
 
 .btn-primary--block {
@@ -2725,9 +2646,10 @@ body:not(.dark-mode) #toast-sucesso .toast-msg {
 
 .extrato-btn-pendente {
     margin-top: 6px;
-    background: transparent;
-    border: 1px solid var(--inter-orange);
-    color: var(--inter-orange);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.45);
+    opacity: 0.55;
     font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.04em;
@@ -2735,11 +2657,28 @@ body:not(.dark-mode) #toast-sucesso .toast-msg {
     padding: 4px 8px;
     border-radius: 6px;
     cursor: pointer;
-    transition: background 0.2s ease, color 0.2s ease;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
 }
 
 .extrato-btn-pendente:hover {
-    background: rgba(255, 122, 0, 0.12);
+    background: rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.72);
+    opacity: 0.82;
+}
+
+.item-transacao[data-pago="false"] .extrato-btn-pendente {
+    background: rgba(255, 122, 0, 0.08);
+    border-color: rgba(255, 122, 0, 0.28);
+    color: var(--inter-orange);
+    opacity: 0.55;
+}
+
+.item-transacao[data-pago="true"] .extrato-btn-pendente {
+    background: linear-gradient(180deg, rgba(34, 197, 94, 0.32), rgba(22, 163, 74, 0.42));
+    border-color: rgba(34, 197, 94, 0.7);
+    color: #ffffff;
+    opacity: 1;
+    box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.28) inset;
 }
 
 .extrato-chevron {

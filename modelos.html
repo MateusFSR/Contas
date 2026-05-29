@@ -45,19 +45,6 @@
     </header>
 
     <main class="container page-modelos__container">
-        <section class="bank-card page-modelos__hero">
-            <div class="page-modelos__hero-copy">
-                <p class="bank-label">Inserção avançada</p>
-                <h2 class="modal-title">Cadastre modelos de gastos mensais</h2>
-                <p class="page-modelos__intro">Crie modelos reutilizáveis com vencimento, observação e organização visual. Eles podem ser lançados no mês com um clique.</p>
-            </div>
-            <div class="page-modelos__summary" aria-label="Resumo dos modelos">
-                <div class="page-modelos__summary-item">
-                    <span class="page-modelos__summary-label">Modelos ativos</span>
-                    <strong class="page-modelos__summary-value" id="resumoModelosContador">0</strong>
-                </div>
-            </div>
-        </section>
 
         <section class="page-modelos__grid">
             <article class="bank-card page-modelos__card">
@@ -85,9 +72,11 @@
                         <div class="modelo-form-field">
                             <label class="bank-label" for="fixoCat">Categoria</label>
                             <select id="fixoCat">
+                                <option value="Entrada">💰 Entrada</option>
                                 <option value="Necessidades">🏠 Necessidades</option>
                                 <option value="Pessoal">🛒 Pessoal</option>
                                 <option value="Guardar">🏦 Guardar</option>
+                                <option value="Investir">Investir</option>
                             </select>
                         </div>
 
@@ -96,8 +85,6 @@
                             <select id="fixoOrigem">
                                 <option value="Pagamento">💳 Pagamento</option>
                                 <option value="Adiantamento">💵 Adiantamento</option>
-                                <option value="Crédito-Pag">✨ Crédito (Pagamento)</option>
-                                <option value="Crédito-Adi">✨ Crédito (Adiantamento)</option>
                             </select>
                         </div>
                     </div>

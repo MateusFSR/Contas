@@ -187,34 +187,53 @@ function isConsumoCredito(item) {
     return isCategoria(item.cat, "Pessoal") && isOrigemCredito(item.origem);
 }
 
-function calcularLimiteBaseDoMes(anoStr, mesNome) {
+function isInvestimento(item) {
+    const texto = normalizarTexto(`${item?.desc || ""} ${item?.cat || ""} ${item?.origem || ""}`);
+    return texto.includes("investir") || texto.includes("investido") || texto.includes("investimento");
+}
+
+function calcularTotalGuardadoDoMes(anoStr, mesNome) {
     if (!dados[anoStr] || !dados[anoStr][mesNome]) return 0;
     let total = 0;
     dados[anoStr][mesNome].forEach((item) => {
-        if (item.pago === false) return;
-        if (isCategoria(item.cat, "Guardar")) {
+        if (isCategoria(item.cat, "Guardar") && !isInvestimento(item)) {
             total += parseFloat(item.valor) || 0;
         }
     });
     return total;
 }
 
-function calcularLimiteBaseAtualMaisAnterior(anoStr, mesNome) {
-    const atual = calcularLimiteBaseDoMes(anoStr, mesNome);
-    const refAnt = mesAnteriorRef(anoStr, mesNome);
-    const anterior = calcularLimiteBaseDoMes(refAnt.ano, refAnt.mes);
-    return atual + anterior;
+function calcularTotalGuardadoAteMes(anoStr, mesNome) {
+    const indexMes = MESES_ANO.indexOf(mesNome);
+    if (indexMes === -1) return 0;
+
+    let total = 0;
+    for (let i = 0; i <= indexMes; i += 1) {
+        total += calcularTotalGuardadoDoMes(anoStr, MESES_ANO[i]);
+    }
+    return total;
 }
 
-function calcularConsumoLimiteNoMes(anoStr, mesNome) {
+function calcularTotalInvestidoDoMes(anoStr, mesNome) {
     if (!dados[anoStr] || !dados[anoStr][mesNome]) return 0;
-    let consumo = 0;
+    let total = 0;
     dados[anoStr][mesNome].forEach((item) => {
-        if (item.pago === false) return;
-        if (!isConsumoCredito(item)) return;
-        consumo += parseFloat(item.valor) || 0;
+        if (isInvestimento(item)) {
+            total += parseFloat(item.valor) || 0;
+        }
     });
-    return consumo;
+    return total;
+}
+
+function calcularTotalInvestidoAteMes(anoStr, mesNome) {
+    const indexMes = MESES_ANO.indexOf(mesNome);
+    if (indexMes === -1) return 0;
+
+    let total = 0;
+    for (let i = 0; i <= indexMes; i += 1) {
+        total += calcularTotalInvestidoDoMes(anoStr, MESES_ANO[i]);
+    }
+    return total;
 }
 
 function calcularResumoMes(anoStr, mesNome) {
@@ -227,7 +246,7 @@ function calcularResumoMes(anoStr, mesNome) {
         const valor = parseFloat(item.valor) || 0;
         if (isCategoria(item.cat, "Entrada")) {
             totalEntradas += valor;
-        } else if (item.pago !== false && !isConsumoCredito(item)) {
+        } else if (!isConsumoCredito(item)) {
             totalSaidas += valor;
         }
     });
@@ -258,14 +277,65 @@ function normalizarLancamentosMes(lista) {
     const vistos = new Set();
     const deduplicado = [];
 
-    lista.forEach((item) => {
-        const chave = `${String(item.desc || "").trim().toLowerCase()}|${Number(item.valor) || 0}|${String(item.cat || "Necessidades").trim().toLowerCase()}|${String(item.origem || "Pagamento").trim().toLowerCase()}`;
+    lista.forEach((item, index) => {
+        const descFallback = typeof item.desc === "string" && item.desc.trim()
+            ? item.desc.trim()
+            : (typeof item.origem === "string" && item.origem.trim()
+                ? item.origem.trim()
+                : "Sem descrição");
+        const chave = `${descFallback.toLowerCase()}|${Number(item.valor) || 0}|${String(item.cat || "Necessidades").trim().toLowerCase()}|${String(item.origem || "Pagamento").trim().toLowerCase()}`;
         if (vistos.has(chave)) return;
         vistos.add(chave);
-        deduplicado.push(item);
+
+        const itemNormalizado = {
+            ...item,
+            desc: descFallback,
+            id: item.id ?? `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+        };
+
+        deduplicado.push(itemNormalizado);
     });
 
     return deduplicado;
+}
+
+function garantirIdsLancamentos() {
+    Object.entries(dados).forEach(([ano, meses]) => {
+        if (!meses || typeof meses !== "object") return;
+        Object.entries(meses).forEach(([mes, lista]) => {
+            if (!Array.isArray(lista)) return;
+            dados[ano][mes] = lista.map((item, index) => {
+                const descFallback = typeof item.desc === "string" && item.desc.trim()
+                    ? item.desc.trim()
+                    : (typeof item.origem === "string" && item.origem.trim()
+                        ? item.origem.trim()
+                        : "Sem descrição");
+
+                return {
+                    ...item,
+                    desc: descFallback,
+                    id: item.id ?? `${ano}-${mes}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+                };
+            });
+        });
+    });
+}
+
+function selecionarMesPadraoComDados() {
+    const ano = getAnoSelecionado();
+    const atual = MESES_ANO[new Date().getMonth()];
+    if (Array.isArray(dados[ano]?.[atual]) && dados[ano][atual].length > 0) {
+        return atual;
+    }
+
+    for (let i = MESES_ANO.length - 1; i >= 0; i -= 1) {
+        const mes = MESES_ANO[i];
+        if (Array.isArray(dados[ano]?.[mes]) && dados[ano][mes].length > 0) {
+            return mes;
+        }
+    }
+
+    return atual;
 }
 
 // ==========================================================================
@@ -291,6 +361,12 @@ async function carregarDadosDoBanco() {
             const { data: rawData, modelosFixos: modelosNuvem } = parsePayloadNuvem(resultado[0].dados_json);
             const remoteData = migrarEstruturaLegada(rawData);
             dados = remoteData;
+            garantirIdsLancamentos();
+            const mesPadrao = selecionarMesPadraoComDados();
+            const filtroMes = document.getElementById("filtroMes");
+            if (filtroMes) {
+                filtroMes.value = mesPadrao;
+            }
             if (Array.isArray(modelosNuvem)) {
                 const backupModelos = carregarBackupModelosFixos();
                 const localBase = backupModelos.length > 0 ? backupModelos : modelosFixos;
@@ -611,7 +687,10 @@ function renderizarListaModelos() {
                 <span class="modelo-fixo-valor">R$ ${Number(m.valor).toFixed(2)}</span>
                 <span class="modelo-fixo-meta">${detalhes.join(" · ")}</span>
             </div>
-            <button type="button" onclick="removerModeloFixo(${index})" class="modelo-fixo-remove btn-clear" aria-label="Remover modelo">✕</button>
+            <div class="modelo-fixo-actions">
+                <button type="button" onclick="editarModeloFixo(${index})" class="modelo-fixo-edit btn-clear" aria-label="Editar modelo">✎</button>
+                <button type="button" onclick="removerModeloFixo(${index})" class="modelo-fixo-remove btn-clear" aria-label="Remover modelo">✕</button>
+            </div>
         </div>
     `;
             }
@@ -619,6 +698,20 @@ function renderizarListaModelos() {
         .join("");
 
     queueMicrotask(() => initSortableModelosFixos());
+}
+
+let indiceModeloFixoEditando = null;
+
+function atualizarTextoBotaoSalvarModeloFixo() {
+    const botaoPagina = document.getElementById("btnAdicionarModelo");
+    if (botaoPagina) {
+        botaoPagina.textContent = indiceModeloFixoEditando === null ? "Salvar modelo" : "Atualizar modelo";
+    }
+
+    const botaoPainel = document.getElementById("btnSalvarModeloFixoPainel");
+    if (botaoPainel) {
+        botaoPainel.textContent = indiceModeloFixoEditando === null ? "Adicionar modelo" : "Atualizar modelo";
+    }
 }
 
 function limparFormularioModeloFixo() {
@@ -630,6 +723,9 @@ function limparFormularioModeloFixo() {
     const observacao = document.getElementById("fixoObservacao");
     const ativo = document.getElementById("fixoAtivo");
 
+    indiceModeloFixoEditando = null;
+    atualizarTextoBotaoSalvarModeloFixo();
+
     if (desc) desc.value = "";
     if (valor) valor.value = "";
     if (cat) cat.value = "Necessidades";
@@ -637,6 +733,35 @@ function limparFormularioModeloFixo() {
     if (dia) dia.value = "";
     if (observacao) observacao.value = "";
     if (ativo) ativo.checked = true;
+}
+
+function editarModeloFixo(index) {
+    const modelo = modelosFixos[index];
+    if (!modelo) return;
+
+    const desc = document.getElementById("fixoDesc");
+    const valor = document.getElementById("fixoValor");
+    const cat = document.getElementById("fixoCat");
+    const origem = document.getElementById("fixoOrigem");
+    const dia = document.getElementById("fixoDiaVencimento");
+    const observacao = document.getElementById("fixoObservacao");
+    const ativo = document.getElementById("fixoAtivo");
+
+    indiceModeloFixoEditando = index;
+    atualizarTextoBotaoSalvarModeloFixo();
+
+    if (desc) desc.value = modelo.desc || "";
+    if (valor) valor.value = Number(modelo.valor ?? 0).toFixed(2);
+    if (cat) cat.value = modelo.cat || "Necessidades";
+    if (origem) origem.value = modelo.origem || "Pagamento";
+    if (dia) dia.value = modelo.diaVencimento == null ? "" : String(modelo.diaVencimento);
+    if (observacao) observacao.value = modelo.observacao || "";
+    if (ativo) ativo.checked = modelo.ativo !== false;
+
+    const form = document.getElementById("formModeloFixo");
+    if (form) {
+        form.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
 }
 
 function adicionarNovoModeloFixo() {
@@ -682,6 +807,21 @@ function adicionarNovoModeloFixo() {
         dataCriacao: new Date().toISOString(),
     };
 
+    if (indiceModeloFixoEditando !== null && indiceModeloFixoEditando >= 0 && indiceModeloFixoEditando < modelosFixos.length) {
+        const modeloExistente = modelosFixos[indiceModeloFixoEditando];
+        modelosFixos[indiceModeloFixoEditando] = {
+            ...modeloExistente,
+            ...novoModelo,
+            dataCriacao: modeloExistente.dataCriacao || novoModelo.dataCriacao,
+        };
+        persistModelosFixosOrdem();
+
+        limparFormularioModeloFixo();
+        renderizarListaModelos();
+        mostrarToastSucesso(`Modelo de ${desc} atualizado com sucesso.`);
+        return;
+    }
+
     modelosFixos.push(novoModelo);
     persistModelosFixosOrdem();
 
@@ -691,6 +831,10 @@ function adicionarNovoModeloFixo() {
 }
 
 function removerModeloFixo(index) {
+    if (indiceModeloFixoEditando === index) {
+        limparFormularioModeloFixo();
+    }
+
     modelosFixos.splice(index, 1);
     persistModelosFixosOrdem();
     renderizarListaModelos();
@@ -784,7 +928,7 @@ function aplicarModoFurtivo() {
 
     // Seleciona todos os elementos que devem ser borrados
     // IDs dos saldos + classes de valores na tabela
-    const seletores = "#vTotal, #vPag, #vAdi, .limite-valor, .valor-tabela, .input-valor, .comparacao-valor";
+    const seletores = "#vTotal, #vPag, #vAdi, .guardado-valor, .investido-valor, .valor-tabela, .input-valor, .comparacao-valor";
     const elementos = document.querySelectorAll(seletores);
 
     elementos.forEach(el => {
@@ -805,15 +949,11 @@ function adicionar() {
     const cat = document.getElementById("cat"); 
     const origem = document.getElementById("origem"); 
     const mes = document.getElementById("filtroMes").value;
-    const check = document.getElementById("checkPrevisto"); // Captura o elemento
 
     if (!desc.value || !valor.value) {
         mostrarToastErro("Preencha a descrição e o valor.");
         return;
     }
-
-    // Se o check existe e está marcado, pago = false. Caso contrário, pago = true.
-    const statusPago = check ? !check.checked : true;
 
     const novoItem = {
         id: Date.now(),
@@ -821,7 +961,7 @@ function adicionar() {
         valor: parseFloat(valor.value),
         cat: cat.value,
         origem: origem.value,
-        pago: statusPago, 
+        pago: false, 
         dataCriacao: new Date().toISOString()
     };
 
@@ -833,7 +973,6 @@ function adicionar() {
     valor.value = "";
     if (check) check.checked = false;
 
-    persistDadosLocal(Date.now());
     render();
 }
 
@@ -855,7 +994,6 @@ function editarCampo(index, campo, novoValor) {
     } else {
         dados[ano][mes][index][campo] = novoValor;
     }
-    persistDadosLocal(Date.now());
     
     // Lógica de Auto-salvamento com delay de 1.5s para não travar o banco
     clearTimeout(timeoutAutoSave);
@@ -918,7 +1056,7 @@ function render() {
     // =====================
     // SAÍDAS
     // =====================
-    else if (item.pago !== false && !isCreditoConsumo) {
+    else if (!isCreditoConsumo) {
         totalSaidas += valor;
 
         if (origem.includes("pag")) {
@@ -934,14 +1072,8 @@ function render() {
     const saldoPagamento = pagIn - pagOut;
     const saldoAdiantamento = adiIn - adiOut;
 
-    const limiteTotalCredito = calcularLimiteBaseAtualMaisAnterior(ano, mesAtualNome);
-    const limiteUsadoAteMes = calcularConsumoLimiteNoMes(ano, mesAtualNome);
-    const limiteDisponivel = Math.max(0, limiteTotalCredito - limiteUsadoAteMes);
-    const pctUsadoCredito =
-        limiteTotalCredito > 0
-            ? Math.min((limiteUsadoAteMes / limiteTotalCredito) * 100, 100)
-            : 0;
-    const pctDisponivelCredito = limiteTotalCredito > 0 ? Math.max(0, 100 - pctUsadoCredito) : 0;
+    const totalGuardado = calcularTotalGuardadoAteMes(ano, mesAtualNome);
+    const totalInvestido = calcularTotalInvestidoAteMes(ano, mesAtualNome);
 
     // 2. RENDERIZAÇÃO DO RESUMO
     resumo.innerHTML = `
@@ -974,21 +1106,20 @@ function render() {
 
                 <!-- DIREITA -->
                 <div class="resumo-direita">
-                    <span class="bank-label">LIMITE DISPONÍVEL</span>
-                    
-                    <strong class="bank-value limite-valor tabular-nums">
-                        R$ ${limiteDisponivel.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
-                    </strong>
+                    <div class="resumo-patrimonio-item">
+                        <span class="bank-label">TOTAL GUARDADO</span>
 
-                    <div class="resumo-limite-detalhes tabular-nums">
-                        <span>Total R$ ${limiteTotalCredito.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
-                        <span class="resumo-limite-sep">·</span>
-                        <span>Utilizado R$ ${limiteUsadoAteMes.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                        <strong class="bank-value guardado-valor tabular-nums">
+                            R$ ${totalGuardado.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
+                        </strong>
                     </div>
 
-                    <div class="barra-limite" aria-hidden="true">
-                        <div class="barra-limite-disponivel" style="width: ${pctDisponivelCredito}%"></div>
-                        <div class="barra-limite-usado" style="width: ${pctUsadoCredito}%"></div>
+                    <div class="resumo-patrimonio-item">
+                        <span class="bank-label">INVESTIDO</span>
+
+                        <strong class="bank-value investido-valor tabular-nums">
+                            R$ ${totalInvestido.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
+                        </strong>
                     </div>
                 </div>
 
@@ -1026,8 +1157,8 @@ function render() {
 
     listaMesAtual.forEach((item) => {
         const isEntrada = item.cat === "Entrada";
-        const isPrevisto = item.pago === false;
-        const icones = {"Pessoal": "🛒", "Necessidades": "🏠", "Guardar": "💰", "Entrada": "💵"};
+        const estaPendente = item.pago === false;
+        const icones = {"Pessoal": "🛒", "Necessidades": "🏠", "Guardar": "💰", "Investir": "R$", "Entrada": "💵"};
         const icone = icones[item.cat] || "📝";
         const dataLabel = formatarDataExtrato(item.dataCriacao);
         const idJs = JSON.stringify(String(item.id));
@@ -1036,7 +1167,7 @@ function render() {
         const valorCls = isEntrada ? "extrato-valor extrato-valor--entrada tabular-nums" : "extrato-valor extrato-valor--saida tabular-nums";
 
         htmlExtrato += `
-                <div class="item-transacao" data-item-id="${String(item.id).replace(/"/g, "&quot;")}" data-pago="${isPrevisto ? "false" : "true"}">
+                <div class="item-transacao" data-item-id="${String(item.id).replace(/"/g, "&quot;")}" data-pago="${estaPendente ? "false" : "true"}">
                     <div class="extrato-handle" aria-label="Arrastar para reordenar" title="Arrastar">⋮⋮</div>
                     <div class="item-transacao__main" onclick='abrirEdicao(${idJs})'>
                     <div class="extrato-icone" aria-hidden="true">${icone}</div>
@@ -1048,12 +1179,12 @@ function render() {
                     <div class="${valorCls}">
                         ${isEntrada ? "" : "- "}R$ ${parseFloat(item.valor).toFixed(2)}
                     </div>
-                    ${isPrevisto ? `
-                        <button type="button" class="extrato-btn-pendente"
-                            onclick='confirmarPagamentoDireto(event, ${idJs})'>
-                            Pendente
-                        </button>
-                    ` : ""}
+                    <button type="button" class="extrato-btn-pendente"
+                        onclick='confirmarPagamentoDireto(event, ${idJs})'
+                        aria-pressed="${estaPendente ? "false" : "true"}"
+                        title="${estaPendente ? "Marcar como pago" : "Desmarcar como pago"}">
+                        Pago
+                    </button>
                     </div>
                     <div class="extrato-chevron" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
@@ -1087,7 +1218,6 @@ async function confirmarPagamento(id) {
     if (item) {
         item.pago = true;
         item.desc = item.desc.replace("[PREVISTO] ", "");
-        persistDadosLocal(Date.now());
         render();
         await salvarDados();
     }
@@ -1239,15 +1369,11 @@ function adicionarComModal() {
     const cat = document.getElementById("cat"); 
     const origem = document.getElementById("origem"); 
     const mes = document.getElementById("filtroMes").value;
-    const check = document.getElementById("checkPrevisto"); 
 
     if (!desc.value || !valor.value) {
         mostrarToastErro("Preencha a descrição e o valor.");
         return;
     }
-
-    // Se o checkbox está marcado, 'pago' é false.
-    const statusPago = check && check.checked ? false : true;
 
     const novoItem = {
         id: Date.now().toString(), // Usando string para evitar problemas de tipos
@@ -1255,7 +1381,7 @@ function adicionarComModal() {
         valor: parseFloat(valor.value),
         cat: cat.value,
         origem: origem.value,
-        pago: statusPago, 
+        pago: false, 
         dataCriacao: new Date().toISOString()
     };
 
@@ -1265,11 +1391,9 @@ function adicionarComModal() {
     // Limpar e fechar
     desc.value = "";
     valor.value = "";
-    if (check) check.checked = false;
 
     fecharModal(); // Fecha o modal após adicionar
     
-    persistDadosLocal(Date.now());
     render();
     if (typeof salvarNoBanco === "function") salvarNoBanco();
 }
@@ -1349,12 +1473,11 @@ function importarExcel(input) {
                 valor: parseFloat(row["Valor"]),
                 cat: row["Categoria"],
                 origem: row["Origem"],
-                pago: true,
+                pago: false,
                 dataCriacao: new Date().toISOString()
             });
         });
         dados = migrarEstruturaLegada(novosDados);
-        persistDadosLocal(Date.now());
         render();
         if (typeof salvarNoBanco === "function") salvarNoBanco();
     };
@@ -1391,7 +1514,6 @@ function ativarDragAndDrop() {
             if (!listaMes) return;
             const [movido] = listaMes.splice(evt.oldIndex, 1);
             listaMes.splice(evt.newIndex, 0, movido);
-            persistDadosLocal(Date.now());
             queueMicrotask(() => {
                 render();
                 if (typeof salvarNoBanco === "function") salvarNoBanco();
@@ -1446,8 +1568,7 @@ function renderizarMetasDetalhadas() {
             return;
         }
 
-        // 2. GASTOS (somente pagos)
-        if (item.pago === false) return;
+        // 2. GASTOS
         const alvo = gastos[origemMeta];
         if (!alvo) return;
 
@@ -1488,11 +1609,9 @@ function initSortable() {
             const itemMovido = listaMes.splice(evt.oldIndex, 1)[0];
             listaMes.splice(evt.newIndex, 0, itemMovido);
             
-            // Salva a nova ordem e atualiza a tela
-            persistDadosLocal(Date.now());
+            // Atualiza a tela e sincroniza a nova ordem com o Supabase automaticamente
             render(); 
 
-            // NOVO: Sincroniza a nova ordem com o Supabase automaticamente
             if (typeof salvarNoBanco === "function") {
                 salvarNoBanco();
             }
@@ -1518,15 +1637,21 @@ function buildMenuAnos() {
     sel.addEventListener("change", () => render());
 }
 
-window.addEventListener("load", () => {
+function inicializarPainel() {
     const filtroMes = document.getElementById("filtroMes");
-    if (filtroMes) {
-        buildMenuAnos();
-        filtroMes.value = MESES_ANO[new Date().getMonth()];
-        buildMenuMeses();
-        carregarDadosDoBanco();
-    }
-});
+    if (!filtroMes) return;
+
+    buildMenuAnos();
+    filtroMes.value = MESES_ANO[new Date().getMonth()];
+    buildMenuMeses();
+    void carregarDadosDoBanco();
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", inicializarPainel);
+} else {
+    inicializarPainel();
+}
 
 function toggleMenuFixos() {
     const menu = document.getElementById("menuFixosOpcoes");
@@ -1591,7 +1716,6 @@ function fecharModalEdicao() {
 
 // Função centralizadora de salvamento (Resolve o erro de "not defined")
 async function salvarDados() {
-    persistDadosLocal(Date.now());
     if (typeof salvarNoBanco === "function") {
         await salvarNoBanco();
     }
@@ -1663,7 +1787,6 @@ async function desfazerExclusao() {
     dados[ano][mes].splice(insertAt, 0, item);
     ultimoRemovido = null;
     fecharToastDesfazer();
-    persistDadosLocal(Date.now());
     render();
     await salvarDados();
 }
@@ -1702,11 +1825,14 @@ async function confirmarPagamentoDireto(event, id) {
     if (!dados[ano] || !dados[ano][mes]) return;
     const item = dados[ano][mes].find(i => i.id == id);
     if (item) {
-        item.pago = true;
-        persistDadosLocal(Date.now());
+        item.pago = item.pago === false ? true : false;
         render();
         await salvarDados();
-        mostrarToastSucesso("Pagamento confirmado.");
+        if (item.pago === true) {
+            mostrarToastSucesso("Gasto marcado como pago.");
+        } else {
+            mostrarToastSucesso("Pagamento desmarcado.");
+        }
     }
 }
 

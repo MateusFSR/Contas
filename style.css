@@ -904,6 +904,25 @@ body:not(.dark-mode) .fixos-opcoes .btn-float-mini {
         flex-direction: column; /* Volta para vertical em telas pequenas */
         gap: 20px;
     }
+
+    .bank-card.full.no-padding:has(.metas-inline) {
+        grid-template-columns: 1fr;
+    }
+
+    .bank-card.full.no-padding:has(.metas-inline) .resumo-topo {
+        border-right: 0;
+        border-bottom: 1px solid var(--inter-border);
+    }
+
+    .bank-card.full.no-padding:has(.metas-inline) .metas-inline {
+        border-left: 0;
+        border-top: 0;
+    }
+
+    .metas-inline {
+        grid-template-columns: 1fr;
+        gap: 16px;
+    }
     
     .modal-content-metas {
         max-width: 450px; /* Volta para o tamanho original no mobile */
@@ -1068,6 +1087,80 @@ select.input-transparente:focus {
     gap: 20px;
     padding: 20px;
     flex-wrap: wrap;
+}
+
+.metas-inline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    padding: 16px 20px 18px;
+    border-top: 1px solid var(--inter-border);
+}
+
+.bank-card.full.no-padding:has(.metas-inline) {
+    display: grid !important;
+    grid-template-columns: minmax(220px, 0.75fr) minmax(520px, 1.75fr);
+    align-items: stretch;
+    padding: 0 !important;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .resumo-topo {
+    align-items: center;
+    align-self: stretch;
+    border-right: 1px solid var(--inter-border);
+    flex-wrap: nowrap;
+    padding: 18px 24px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .metas-inline {
+    align-content: center;
+    border-top: 0;
+    border-left: 1px solid var(--inter-border);
+    gap: 16px;
+    padding: 12px 20px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .meta-grupo__titulo {
+    margin-bottom: 6px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .meta-linha {
+    margin-bottom: 5px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .meta-linha__top {
+    font-size: 10px;
+    margin-bottom: 3px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .meta-linha__foot {
+    font-size: 9px;
+    margin-top: 3px;
+}
+
+.bank-card.full.no-padding:has(.metas-inline) .meta-barra-track {
+    height: 6px;
+}
+
+.metas-inline .meta-grupo {
+    min-width: 0;
+    margin: 0;
+}
+
+.metas-inline .meta-grupo__titulo {
+    margin-bottom: 10px;
+}
+
+.metas-inline .meta-linha {
+    margin-bottom: 8px;
+}
+
+.metas-inline .meta-linha__top {
+    margin-bottom: 4px;
+}
+
+.metas-inline .meta-linha__foot {
+    margin-top: 4px;
 }
 
 /* Sem o padding de formulário (.bank-label), label e valor ficam na mesma coluna */

@@ -156,22 +156,33 @@ function isOrigemCredito(origem) {
     );
 }
 
+function isOrigemCreditoPagamento(origem) {
+    const o = normalizarChave(origem);
+    return o === "credito-pagamento" || o === "credito-pag";
+}
+
+function isOrigemCreditoAdiantamento(origem) {
+    const o = normalizarChave(origem);
+    return o === "credito-adiantamento" || o === "credito-adi";
+}
+
 function classificarOrigemMeta(origem, desc) {
     const o = normalizarChave(origem);
     const d = normalizarChave(desc);
 
+    // Crédito é uma origem própria e não deve entrar nos saldos/metas de Pagamento ou Adiantamento.
+    if (isOrigemCreditoPagamento(origem) || isOrigemCreditoAdiantamento(origem)) {
+        return null;
+    }
+
     if (
         o === "pagamento" ||
-        o === "credito-pag" ||
-        o === "credito-pagamento" ||
         o.includes("pagamento")
     ) {
         return "Pagamento";
     }
     if (
         o === "adiantamento" ||
-        o === "credito-adi" ||
-        o === "credito-adiantamento" ||
         o.includes("adiantamento")
     ) {
         return "Adiantamento";
@@ -1044,11 +1055,11 @@ function render() {
     if (isCategoria(item.cat, "Entrada")) {
         totalEntradas += valor;
 
-        if (desc.includes("pagamento") || origem.includes("pag")) {
+        if (!isOrigemCredito(origem) && (desc.includes("pagamento") || origem === "pagamento")) {
             pagIn += valor;
         }
 
-        if (desc.includes("adiantamento") || origem.includes("adi")) {
+        if (!isOrigemCredito(origem) && (desc.includes("adiantamento") || origem === "adiantamento")) {
             adiIn += valor;
         }
     }
@@ -1059,11 +1070,11 @@ function render() {
     else if (!isCreditoConsumo) {
         totalSaidas += valor;
 
-        if (origem.includes("pag")) {
+        if (origem === "pagamento") {
             pagOut += valor;
         }
 
-        if (origem.includes("adi")) {
+        if (origem === "adiantamento") {
             adiOut += valor;
         }
     }
@@ -1073,7 +1084,6 @@ function render() {
     const saldoAdiantamento = adiIn - adiOut;
 
     const totalGuardado = calcularTotalGuardadoAteMes(ano, mesAtualNome);
-    const totalInvestido = calcularTotalInvestidoAteMes(ano, mesAtualNome);
 
     // 2. RENDERIZAÇÃO DO RESUMO
     resumo.innerHTML = `
@@ -1085,10 +1095,9 @@ function render() {
 
                 <!-- ESQUERDA -->
                 <div class="resumo-esquerda">
-                    <span class="bank-label">SALDO TOTAL EM CONTA</span>
-                    
+                    <span class="bank-label">TOTAL GUARDADO</span>
                     <strong class="bank-value destaque tabular-nums" id="vTotal">
-                        R$ 0,00
+                        R$ ${totalGuardado.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
                     </strong>
 
                     <div class="acoes-saldo">
@@ -1096,34 +1105,11 @@ function render() {
                             <span class="icone">›</span>
                             novo lançamento
                         </button>
-
-                        <button onclick="toggleMetasFlutuante()" class="btn-acao">
-                            <span class="icone">📊</span>
-                            ver metas
-                        </button>
-                    </div>
-                </div>
-
-                <!-- DIREITA -->
-                <div class="resumo-direita">
-                    <div class="resumo-patrimonio-item">
-                        <span class="bank-label">TOTAL GUARDADO</span>
-
-                        <strong class="bank-value guardado-valor tabular-nums">
-                            R$ ${totalGuardado.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
-                        </strong>
-                    </div>
-
-                    <div class="resumo-patrimonio-item">
-                        <span class="bank-label">INVESTIDO</span>
-
-                        <strong class="bank-value investido-valor tabular-nums">
-                            R$ ${totalInvestido.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
-                        </strong>
                     </div>
                 </div>
 
             </div>
+            <div id="metasInline" class="metas-inline"></div>
         </div>
 
         <!-- CARD INFERIOR -->
@@ -1201,10 +1187,11 @@ function render() {
         btn.classList.toggle("ativo", (btn.dataset.mes || btn.textContent.trim()) === mesAtualNome)
     );
     animarValoresTela(
-    totalEntradas - totalSaidas,
+    totalGuardado,
     saldoPagamento,
     saldoAdiantamento
     );
+    renderizarMetasInline();
     aplicarModoFurtivo();
     ativarDragAndDrop();
 }
@@ -1540,8 +1527,8 @@ function toggleMetasFlutuante() {
     }
 }
 
-function renderizarMetasDetalhadas() {
-    const container = document.getElementById("conteudoMetas");
+function renderizarMetasDetalhadas(containerId = "conteudoMetas") {
+    const container = document.getElementById(containerId);
     if (!container) return;
 
     const mes = document.getElementById("filtroMes").value;
@@ -1585,6 +1572,10 @@ function renderizarMetasDetalhadas() {
         ${renderizarBlocoMeta("Metas Pagamento", pagIn, gastos.Pagamento)}
         ${renderizarBlocoMeta("Metas Adiantamento", adiIn, gastos.Adiantamento)}
     `;
+}
+
+function renderizarMetasInline() {
+    renderizarMetasDetalhadas("metasInline");
 }
 
 function initSortable() {
